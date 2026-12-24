@@ -1,0 +1,253 @@
+name: Claud Launcher APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Criar o projeto
+        run: |
+          mkdir -p app/src/main/java/com/claudlauncher/app app/src/main/res/drawable
+
+          cat > app/src/main/res/drawable/icone.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#1B1F1C" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#4CAF50" android:pathData="M27,27h54v18h-54z" />
+              <path android:fillColor="#8D6E63" android:pathData="M27,45h54v36h-54z" />
+          </vector>
+          EOF
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "ClaudLauncher"
+          include ':app'
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'com.claudlauncher.app'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.claudlauncher.app'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '0.1'
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <queries>
+                  <package android:name="com.mojang.minecraftpe" />
+              </queries>
+              <application
+                  android:label="Claud Launcher"
+                  android:icon="@drawable/icone"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/claudlauncher/app/MainActivity.java <<'EOF'
+          package com.claudlauncher.app;
+
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.content.ActivityNotFoundException;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.database.Cursor;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.OpenableColumns;
+          import android.view.Gravity;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+          import android.widget.Toast;
+          import java.util.Map;
+          import java.util.TreeMap;
+
+          public class MainActivity extends Activity {
+              private static final String MC = "com.mojang.minecraftpe";
+              private LinearLayout lista;
+              private SharedPreferences salvos;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  salvos = getSharedPreferences("arquivos", MODE_PRIVATE);
+
+                  LinearLayout tela = new LinearLayout(this);
+                  tela.setOrientation(LinearLayout.VERTICAL);
+                  tela.setPadding(48, 96, 48, 48);
+                  getWindow().getDecorView().setBackgroundColor(0xFF1B1F1C);
+
+                  TextView titulo = new TextView(this);
+                  titulo.setText("Claud Launcher");
+                  titulo.setTextSize(30);
+                  titulo.setTextColor(0xFF66BB6A);
+                  titulo.setGravity(Gravity.CENTER);
+                  tela.addView(titulo);
+
+                  Button jogar = new Button(this);
+                  jogar.setText("Jogar");
+                  jogar.setOnClickListener(v -> jogar());
+                  tela.addView(jogar);
+
+                  Button importar = new Button(this);
+                  importar.setText("Adicionar addon, textura ou mapa");
+                  importar.setOnClickListener(v -> escolher());
+                  tela.addView(importar);
+
+                  TextView dica = new TextView(this);
+                  dica.setText("Toque num item para abrir. Segure para tirar da lista.");
+                  dica.setGravity(Gravity.CENTER);
+                  dica.setPadding(0, 32, 0, 16);
+                  tela.addView(dica);
+
+                  lista = new LinearLayout(this);
+                  lista.setOrientation(LinearLayout.VERTICAL);
+                  tela.addView(lista);
+
+                  ScrollView rolagem = new ScrollView(this);
+                  rolagem.addView(tela);
+                  setContentView(rolagem);
+                  atualizar();
+              }
+
+              private void aviso(String texto) {
+                  Toast.makeText(this, texto, Toast.LENGTH_LONG).show();
+              }
+
+              private void jogar() {
+                  Intent i = getPackageManager().getLaunchIntentForPackage(MC);
+                  if (i == null) aviso("Instale o Minecraft oficial pela Play Store");
+                  else startActivity(i);
+              }
+
+              private void escolher() {
+                  Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                  i.addCategory(Intent.CATEGORY_OPENABLE);
+                  i.setType("*/*");
+                  startActivityForResult(i, 1);
+              }
+
+              @Override
+              protected void onActivityResult(int pedido, int resultado, Intent dados) {
+                  if (pedido != 1 || resultado != RESULT_OK || dados == null) return;
+                  Uri uri = dados.getData();
+                  String nome = nomeDe(uri);
+                  if (tipoDe(nome) == null) {
+                      aviso("Use um arquivo .mcaddon, .mcpack ou .mcworld");
+                      return;
+                  }
+                  getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                  salvos.edit().putString(uri.toString(), nome).apply();
+                  atualizar();
+              }
+
+              private String nomeDe(Uri uri) {
+                  try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+                      if (c != null && c.moveToFirst()) {
+                          int coluna = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                          if (coluna >= 0) return c.getString(coluna);
+                      }
+                  }
+                  return "arquivo";
+              }
+
+              private String tipoDe(String nome) {
+                  String n = nome.toLowerCase();
+                  if (n.endsWith(".mcaddon")) return "Addon";
+                  if (n.endsWith(".mcpack")) return "Pacote";
+                  if (n.endsWith(".mcworld")) return "Mapa";
+                  return null;
+              }
+
+              private void atualizar() {
+                  lista.removeAllViews();
+                  TreeMap<String, String> ordem = new TreeMap<>();
+                  for (Map.Entry<String, ?> e : salvos.getAll().entrySet()) {
+                      String nome = (String) e.getValue();
+                      ordem.put(tipoDe(nome) + ": " + nome + "\n" + e.getKey(), e.getKey());
+                  }
+                  for (Map.Entry<String, String> e : ordem.entrySet()) {
+                      Button item = new Button(this);
+                      item.setAllCaps(false);
+                      item.setText(e.getKey().split("\n")[0]);
+                      item.setOnClickListener(v -> abrir(Uri.parse(e.getValue())));
+                      item.setOnLongClickListener(v -> {
+                          confirmarRemocao(e.getValue());
+                          return true;
+                      });
+                      lista.addView(item);
+                  }
+              }
+
+              private void confirmarRemocao(String chave) {
+                  new AlertDialog.Builder(this)
+                      .setMessage("Tirar da lista? O arquivo não será apagado.")
+                      .setPositiveButton("Tirar", (d, q) -> {
+                          salvos.edit().remove(chave).apply();
+                          atualizar();
+                      })
+                      .setNegativeButton("Cancelar", null)
+                      .show();
+              }
+
+              private void abrir(Uri uri) {
+                  Intent i = new Intent(Intent.ACTION_VIEW);
+                  i.setDataAndType(uri, "application/octet-stream");
+                  i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                  i.setPackage(MC);
+                  try {
+                      startActivity(i);
+                  } catch (ActivityNotFoundException | SecurityException erro) {
+                      i.setPackage(null);
+                      try {
+                          startActivity(Intent.createChooser(i, "Abrir com"));
+                      } catch (ActivityNotFoundException | SecurityException outro) {
+                          aviso("Não consegui abrir esse arquivo");
+                      }
+                  }
+              }
+          }
+          EOF
+
+      - name: Compilar
+        run: gradle :app:assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClaudLauncher
+          path: app/build/outputs/apk/debug/app-debug.apk
