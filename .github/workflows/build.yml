@@ -61,6 +61,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <queries>
                   <package android:name="com.mojang.minecraftpe" />
+                  <package android:name="net.minetest.minetest" />
               </queries>
               <application
                   android:label="Claud Launcher"
@@ -124,6 +125,11 @@ jobs:
                   jogar.setOnClickListener(v -> jogar());
                   tela.addView(jogar);
 
+                  Button luanti = new Button(this);
+                  luanti.setText("Jogar Luanti (grátis)");
+                  luanti.setOnClickListener(v -> jogarLuanti());
+                  tela.addView(luanti);
+
                   Button importar = new Button(this);
                   importar.setText("Adicionar addon, textura ou mapa");
                   importar.setOnClickListener(v -> escolher());
@@ -152,6 +158,12 @@ jobs:
               private void jogar() {
                   Intent i = getPackageManager().getLaunchIntentForPackage(MC);
                   if (i == null) aviso("Instale o Minecraft oficial pela Play Store");
+                  else startActivity(i);
+              }
+
+              private void jogarLuanti() {
+                  Intent i = getPackageManager().getLaunchIntentForPackage("net.minetest.minetest");
+                  if (i == null) aviso("Instale o Luanti pela Play Store");
                   else startActivity(i);
               }
 
